@@ -1,6 +1,10 @@
 /*
  * ============================================================================
  * mqtt_client.cpp —— Qt 信号槽 ↔ hub_mqtt
+ * ----------------------------------------------------------------------------
+ * 关键设计：C 回调里只用 QMetaObject::invokeMethod(..., Qt::QueuedConnection)
+ * 把工作抛到 MqttClient 所在线程（一般是 UI 线程），再 emit。
+ * 切勿在 C 回调里直接操作 QWidget。
  * ============================================================================
  */
 
@@ -17,6 +21,7 @@ namespace net {
 
 namespace {
 
+/** QString → 定长 C 字符串，超长截断并保证 NUL */
 void copyField(char *dst, size_t dst_len, const QString &src)
 {
     if (!dst || dst_len == 0) {
@@ -26,6 +31,7 @@ void copyField(char *dst, size_t dst_len, const QString &src)
     std::snprintf(dst, dst_len, "%s", utf8.constData());
 }
 
+/** Qt 配置转 hub_mqtt_config_t */
 hub_mqtt_config_t toC(const MqttConfig &cfg)
 {
     hub_mqtt_config_t c;
@@ -47,6 +53,7 @@ hub_mqtt_config_t toC(const MqttConfig &cfg)
 MqttClient::MqttClient(QObject *parent)
     : QObject(parent)
 {
+    /* 进程内引用计数式 init；与析构 cleanup 成对 */
     hub_mqtt_lib_init();
 }
 
@@ -61,6 +68,10 @@ void MqttClient::setConfig(const MqttConfig &cfg)
     m_cfg = cfg;
 }
 
+/**
+ * start —— 注册 C 回调并启动底层连接
+ * cbs.user = this，静态回调里再 static_cast 回来
+ */
 bool MqttClient::start()
 {
     if (m_c) {
@@ -135,6 +146,8 @@ bool MqttClient::publishData(const QByteArray &payload, int qos)
                                  payload.size(), qos) != 0;
 }
 
+/* -------------------- C 回调 → Qt 信号（必须排队到对象线程） -------------------- */
+
 void MqttClient::onConnectedC(void *user)
 {
     auto *self = static_cast<MqttClient *>(user);
@@ -150,6 +163,7 @@ void MqttClient::onDisconnectedC(void *user, int /*rc*/)
 void MqttClient::onMessageC(void *user, const char *topic, const void *payload, int len)
 {
     auto *self = static_cast<MqttClient *>(user);
+    /* 先在回调线程拷贝数据，再按值捕获进 lambda，避免悬空指针 */
     const QString t = QString::fromUtf8(topic ? topic : "");
     const QByteArray p(static_cast<const char *>(payload), len > 0 ? len : 0);
     QMetaObject::invokeMethod(

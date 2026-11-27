@@ -56,6 +56,7 @@ private slots:
     void onPresenceStatus(const QString &text);
 
     void onPublishTestClicked();
+    void onCloseClicked();
     void onClockTick();
 
 private:
@@ -87,6 +88,7 @@ private:
     QLabel *m_npuLabel = nullptr;
     QLabel *m_clockLabel = nullptr;
     QPushButton *m_publishBtn = nullptr;
+    QPushButton *m_closeBtn = nullptr;
 
     QThread m_cameraThread;
     vision::CameraWorker *m_cameraWorker = nullptr;

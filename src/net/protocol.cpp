@@ -1,6 +1,13 @@
 /*
  * ============================================================================
  * protocol.cpp —— Qt 封装 → hub_protocol.c
+ * ----------------------------------------------------------------------------
+ * 桥接策略：
+ *   build：QJsonObject → 紧凑 JSON 字符串 → cJSON_Parse → hub_protocol_build
+ *   parse：hub_protocol_parse → PrintUnformatted → QJsonDocument
+ *
+ * 存在一次 JSON 往返转换，换取 UI 继续用熟悉的 QJsonObject；
+ * MQTT 频率很低，性能可接受。
  * ============================================================================
  */
 
@@ -25,6 +32,10 @@ qint64 nowTs()
     return static_cast<qint64>(hub_protocol_now_ts());
 }
 
+/**
+ * buildMessage —— UI 拼好的 payload 交给 C 层套信封
+ * hub_protocol_build 成功后会接管 payloadObj，调用方不必再 Delete
+ */
 QByteArray buildMessage(const QString &type,
                         const QJsonObject &payload,
                         const QString &id)
@@ -45,10 +56,13 @@ QByteArray buildMessage(const QString &type,
         return {};
     }
     const QByteArray result(out);
-    free(out);
+    free(out); /* hub_protocol_build 用的是 cJSON_Print，需 free */
     return result;
 }
 
+/**
+ * parseMessage —— 字节流 → QJsonObject，供 MainWindow 读 id / action
+ */
 bool parseMessage(const QByteArray &raw, QJsonObject *out)
 {
     if (!out) {
@@ -73,6 +87,9 @@ bool parseMessage(const QByteArray &raw, QJsonObject *out)
     return true;
 }
 
+/**
+ * payloadAction —— 走 C 层统一取 action，避免 UI 各写一套路径
+ */
 QString payloadAction(const QJsonObject &root)
 {
     const QByteArray raw = QJsonDocument(root).toJson(QJsonDocument::Compact);

@@ -31,16 +31,21 @@ QStringList candidateDevices(int preferredIndex)
     const QString fromEnv =
         QProcessEnvironment::systemEnvironment().value(QStringLiteral("HUB_CAMERA_DEVICE")).trimmed();
     addUnique(fromEnv);
-    if (QFileInfo::exists(QStringLiteral("/dev/video-camera0"))) {
+    if (QFileInfo::exists(QStringLiteral("/dev/video-camera0"))) 
+    {
         addUnique(QStringLiteral("/dev/video-camera0"));
     }
-    if (preferredIndex >= 0) {
+    if (preferredIndex >= 0) 
+    {
         addUnique(QStringLiteral("/dev/video%1").arg(preferredIndex));
     }
-    if (fromEnv.isEmpty()) {
-        for (int i = 0; i <= 15; ++i) {
+    if (fromEnv.isEmpty()) 
+    {
+        for (int i = 0; i <= 15; ++i) 
+        {
             const QString p = QStringLiteral("/dev/video%1").arg(i);
-            if (QFileInfo::exists(p)) {
+            if (QFileInfo::exists(p)) 
+            {
                 addUnique(p);
             }
         }
@@ -69,7 +74,8 @@ void CameraWorker::start()
     const QStringList devices = candidateDevices(m_preferredIndex);
     qInfo() << "Camera probe candidates:" << devices;
 
-    for (const QString &dev : devices) {
+    for (const QString &dev : devices) 
+    {
         if (!m_running.load()) {
             return;
         }
@@ -80,7 +86,8 @@ void CameraWorker::start()
         char err[256] = {0};
         hub_v4l2_capture_t *cap =
             hub_v4l2_open(dev.toLocal8Bit().constData(), m_width, m_height, err, sizeof(err));
-        if (!cap) {
+        if (!cap) 
+        {
             qWarning() << "hub_v4l2 open failed" << dev << QString::fromLocal8Bit(err);
             continue;
         }

@@ -9,6 +9,10 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QApplication>
+#include <QFont>
+#include <QFontDatabase>
 #include <QDateTime>
 #include <QTimer>
 #include <QPixmap>
@@ -31,22 +35,67 @@
 
 namespace ui {
 
+namespace {
+
+/** 板端默认中文字体常缺「门」等字形；优先选用完整 CJK 字体 */
+QString pickCjkFontFamily()
+{
+    const QStringList preferred = {
+        QStringLiteral("Microsoft YaHei"),
+        QStringLiteral("Microsoft YaHei UI"),
+        QStringLiteral("WenQuanYi Zen Hei"),
+        QStringLiteral("WenQuanYi Micro Hei"),
+        QStringLiteral("Noto Sans CJK SC"),
+        QStringLiteral("Noto Sans CJK"),
+        QStringLiteral("Source Han Sans SC"),
+        QStringLiteral("Droid Sans Fallback"),
+    };
+    const QStringList available = QFontDatabase().families();
+    for (const QString &name : preferred) {
+        if (available.contains(name, Qt::CaseInsensitive)) {
+            for (const QString &fam : available) {
+                if (fam.compare(name, Qt::CaseInsensitive) == 0) {
+                    return fam;
+                }
+            }
+        }
+    }
+    return QString();
+}
+
+} // namespace
+
 MainWindow::MainWindow(QWidget *parent)
     : QWidget(parent)
 {
     qRegisterMetaType<vision::DetectBox>("vision::DetectBox");
     qRegisterMetaType<QVector<vision::DetectBox>>("QVector<vision::DetectBox>");
 
+    const QString cjkFamily = pickCjkFontFamily();
+    if (!cjkFamily.isEmpty()) {
+        QFont appFont = QApplication::font();
+        appFont.setFamily(cjkFamily);
+        QApplication::setFont(appFont);
+        setFont(appFont);
+        qInfo() << "UI CJK font:" << cjkFamily;
+    } else {
+        qWarning() << "未找到雅黑/文泉驿/Noto 等中文字体，「门」等字可能缺字形";
+    }
+
     setAttribute(Qt::WA_StyledBackground, true);
+    const QString fontCss = cjkFamily.isEmpty()
+                                ? QString()
+                                : QStringLiteral("font-family: \"%1\"; ").arg(cjkFamily);
     setStyleSheet(QStringLiteral(
-        "QWidget { background-color: #101010; color: #e0e0e0; }"
-        "QPushButton {"
-        "  background-color: #1e3a5f; color: #e0e0e0;"
-        "  border: 1px solid #3a6ea5; border-radius: 6px;"
-        "  padding: 10px 24px; font-size: 22px;"
-        "}"
-        "QPushButton:pressed { background-color: #2a5080; }"));
-    setWindowTitle(QStringLiteral("门扉哨"));
+                      "QWidget { %1background-color: #101010; color: #e0e0e0; }"
+                      "QPushButton {"
+                      "  %2background-color: #1e3a5f; color: #e0e0e0;"
+                      "  border: 1px solid #3a6ea5; border-radius: 6px;"
+                      "  padding: 10px 24px; font-size: 22px;"
+                      "}"
+                      "QPushButton:pressed { background-color: #2a5080; }")
+                      .arg(fontCss, fontCss));
+    setWindowTitle(QStringLiteral("门卫视"));
 
     initStorage();
     buildUi();
@@ -101,7 +150,7 @@ void MainWindow::buildUi()
     layout->setContentsMargins(20, 12, 20, 12);
     layout->setSpacing(8);
 
-    m_titleLabel = new QLabel(QStringLiteral("门扉哨"), this);
+    m_titleLabel = new QLabel(QStringLiteral("门卫视"), this);
     m_titleLabel->setAlignment(Qt::AlignCenter);
     m_titleLabel->setStyleSheet(QStringLiteral(
         "font-size: 36px; font-weight: bold; color: #00d4ff;"));
@@ -147,9 +196,25 @@ void MainWindow::buildUi()
     m_npuLabel->setStyleSheet(QStringLiteral("font-size: 18px; color: #888888;"));
     layout->addWidget(m_npuLabel);
 
+    auto *btnRow = new QHBoxLayout();
+    btnRow->setSpacing(16);
+
     m_publishBtn = new QPushButton(QStringLiteral("上报测试事件"), this);
     connect(m_publishBtn, &QPushButton::clicked, this, &MainWindow::onPublishTestClicked);
-    layout->addWidget(m_publishBtn, 0, Qt::AlignHCenter);
+    btnRow->addWidget(m_publishBtn);
+
+    m_closeBtn = new QPushButton(QStringLiteral("关闭"), this);
+    m_closeBtn->setStyleSheet(QStringLiteral(
+        "QPushButton {"
+        "  background-color: #5a2020; color: #f0e0e0;"
+        "  border: 1px solid #a05050; border-radius: 6px;"
+        "  padding: 10px 24px; font-size: 22px;"
+        "}"
+        "QPushButton:pressed { background-color: #7a3030; }"));
+    connect(m_closeBtn, &QPushButton::clicked, this, &MainWindow::onCloseClicked);
+    btnRow->addWidget(m_closeBtn);
+
+    layout->addLayout(btnRow, 0);
 
     m_clockLabel = new QLabel(this);
     m_clockLabel->setAlignment(Qt::AlignCenter);
@@ -490,9 +555,10 @@ QImage MainWindow::drawBoxes(const QImage &frame) const
 
     for (const vision::DetectBox &b : m_lastBoxes) {
         p.drawRect(QRect(QPoint(b.x1, b.y1), QPoint(b.x2, b.y2)));
+        /* Qt 的 arg 用 %1/%2，不能写 printf 的 %.2f */
         const QString tag = (b.classId == 0)
-                                ? QStringLiteral("person %.2f").arg(b.conf)
-                                : QStringLiteral("id%1 %.2f").arg(b.classId).arg(b.conf);
+                                ? QStringLiteral("person %1").arg(b.conf, 0, 'f', 2)
+                                : QStringLiteral("id%1 %2").arg(b.classId).arg(b.conf, 0, 'f', 2);
         p.drawText(b.x1 + 4, std::max(20, b.y1 - 6), tag);
     }
     return out;
@@ -570,7 +636,7 @@ void MainWindow::onPresenceNear(double score)
     }
     m_titleLabel->setText(QStringLiteral("有人靠近 · 已通知手机"));
     QTimer::singleShot(2500, this, [this]() {
-        m_titleLabel->setText(QStringLiteral("门扉哨"));
+        m_titleLabel->setText(QStringLiteral("门卫视"));
     });
     publishPresenceEvent(QStringLiteral("person_near"), score);
 }
@@ -627,7 +693,7 @@ void MainWindow::onPersonDetected(float conf)
     setScreenOn(true);
     m_titleLabel->setText(QStringLiteral("欢迎回家 (NPU)"));
     QTimer::singleShot(3000, this, [this]() {
-        m_titleLabel->setText(QStringLiteral("门扉哨"));
+        m_titleLabel->setText(QStringLiteral("门卫视"));
     });
 
     QJsonObject payload;
@@ -731,6 +797,13 @@ void MainWindow::onPublishTestClicked()
         m_mqttLabel->setText(QStringLiteral("MQTT: 已发布测试事件"));
         m_mqttLabel->setStyleSheet(QStringLiteral("font-size: 18px; color: #66bb6a;"));
     }
+}
+
+void MainWindow::onCloseClicked()
+{
+    /* 先关窗口，析构里会 stop 摄像头/NPU/MQTT，再退出事件循环 */
+    close();
+    QApplication::quit();
 }
 
 void MainWindow::onClockTick()

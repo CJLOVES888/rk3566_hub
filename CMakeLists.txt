@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.16)
 
 project(rk3566_hub
     VERSION 0.6
-    DESCRIPTION "RK3566 值守终端（门扉哨）"
+    DESCRIPTION "RK3566 值守终端（门卫视）"
     LANGUAGES C CXX
 )
 
@@ -27,25 +27,52 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(MOSQUITTO REQUIRED IMPORTED_TARGET libmosquitto)
 pkg_check_modules(SQLITE3 REQUIRED IMPORTED_TARGET sqlite3)
 
-# ---- RKNN Runtime（板子 /usr/lib/librknnrt.so）----
+# ---- RKNN Runtime（板子 /usr/lib 或 /lib 的 librknnrt.so）----
+# Debian/Ubuntu multiarch 下 find_library 常只搜 */aarch64-linux-gnu，
+# 而板端 so 往往在 /usr/lib，需显式探测，否则会误判为 stub。
 option(HUB_ENABLE_RKNN "Link librknnrt for NPU inference" ON)
 set(HUB_HAVE_RKNN 0)
-set(RKNN_RT_LIB "")
 
 if(HUB_ENABLE_RKNN)
-    find_library(RKNN_RT_LIB rknnrt
-        PATHS
-            /usr/lib
-            /usr/local/lib
-            ${CMAKE_SOURCE_DIR}/../rknpu2-master/rknpu2-master/runtime/RK356X/Linux/librknn_api/aarch64
-            ${CMAKE_SOURCE_DIR}/third_party/rknn/lib
-    )
+    # 允许手动指定：cmake -DRKNN_RT_LIB=/usr/lib/librknnrt.so
+    if(NOT RKNN_RT_LIB)
+        foreach(_rknn_candidate
+                /usr/lib/librknnrt.so
+                /lib/librknnrt.so
+                /usr/lib/aarch64-linux-gnu/librknnrt.so
+                /usr/local/lib/librknnrt.so
+                ${CMAKE_SOURCE_DIR}/../rknpu2-master/rknpu2-master/runtime/RK356X/Linux/librknn_api/aarch64/librknnrt.so
+                ${CMAKE_SOURCE_DIR}/third_party/rknn/lib/librknnrt.so)
+            if(EXISTS "${_rknn_candidate}")
+                set(RKNN_RT_LIB "${_rknn_candidate}")
+                break()
+            endif()
+        endforeach()
+    endif()
+    if(NOT RKNN_RT_LIB)
+        find_library(RKNN_RT_LIB NAMES rknnrt librknnrt
+            PATHS
+                /usr/lib
+                /lib
+                /usr/lib/aarch64-linux-gnu
+                /usr/local/lib
+                ${CMAKE_SOURCE_DIR}/../rknpu2-master/rknpu2-master/runtime/RK356X/Linux/librknn_api/aarch64
+                ${CMAKE_SOURCE_DIR}/third_party/rknn/lib
+            NO_DEFAULT_PATH
+        )
+        # 再试一次系统默认搜索路径
+        if(NOT RKNN_RT_LIB)
+            find_library(RKNN_RT_LIB NAMES rknnrt librknnrt)
+        endif()
+    endif()
+
     if(RKNN_RT_LIB)
         set(HUB_HAVE_RKNN 1)
         message(STATUS "Found librknnrt: ${RKNN_RT_LIB}")
     else()
         message(WARNING "librknnrt not found — NPU code compiles as stub. "
-                        "On board: copy librknnrt.so to /usr/lib && sudo ldconfig")
+                        "On board: ensure /usr/lib/librknnrt.so exists, or "
+                        "cmake -DRKNN_RT_LIB=/usr/lib/librknnrt.so")
     endif()
 endif()
 
